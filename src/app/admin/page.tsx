@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
-  MessageSquareText,
+  Clock,
   RefreshCw,
   ShieldCheck,
   XCircle,
@@ -21,7 +21,6 @@ interface AdminPaymentRow {
   amountInr: number;
   utr: string;
   userSmsText: string;
-  adminSmsMatch?: string;
   status: "pending" | "approved" | "rejected";
   note?: string;
   createdAt: string;
@@ -49,32 +48,19 @@ export default function AdminVerifyPage() {
   const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [loading, setLoading] = useState(false);
-
-  const [smsMessage, setSmsMessage] = useState("");
-  const [smsResult, setSmsResult] = useState("");
-  const [smsErr, setSmsErr] = useState("");
+  const [filter, setFilter] = useState<"pending" | "all" | "approved" | "rejected">("pending");
+  const [notesById, setNotesById] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string>("");
-  const [webhookSecret, setWebhookSecret] = useState<string>("");
-  const [originUrl, setOriginUrl] = useState<string>("");
+  const [actionBanner, setActionBanner] = useState<string>("");
 
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
-      const [payRes, hookRes] = await Promise.all([
-        fetch("/api/admin/payments", { cache: "no-store" }),
-        fetch("/api/admin/webhook-info", { cache: "no-store" }),
-      ]);
-      if (payRes.ok) {
-        const data = await payRes.json();
+      const res = await fetch("/api/admin/payments", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
         setPayments(data.payments || []);
         setUsers(data.users || []);
-      }
-      if (hookRes.ok) {
-        const hook = await hookRes.json();
-        setWebhookSecret(hook.webhookSecret || "");
-      }
-      if (typeof window !== "undefined") {
-        setOriginUrl(window.location.origin);
       }
     } finally {
       setLoading(false);
@@ -112,12 +98,21 @@ export default function AdminVerifyPage() {
     action: "approve" | "reject"
   ) => {
     setBusyId(paymentId);
+    setActionBanner("");
     try {
-      await fetch("/api/admin/payments", {
+      const note = (notesById[paymentId] || "").trim();
+      const res = await fetch("/api/admin/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, paymentId }),
+        body: JSON.stringify({ action, paymentId, note }),
       });
+      if (res.ok) {
+        setActionBanner(
+          action === "approve"
+            ? "Payment accepted — user account unlocked for all 20 Kathas."
+            : "Payment rejected — user account remains locked."
+        );
+      }
       await loadAdminData();
     } finally {
       setBusyId("");
@@ -138,28 +133,15 @@ export default function AdminVerifyPage() {
     }
   };
 
-  const handleVerifySms = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSmsErr("");
-    setSmsResult("");
-    const res = await fetch("/api/admin/payments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "verify_sms", smsMessage }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setSmsErr(extractErrorMessage(data.error, "Could not match SMS."));
-      return;
-    }
-    setSmsResult(
-      `Matched ${data.matchedPaymentsCount} pending payment(s). Unlocked accounts: ${
-        data.unlockedUsers?.length ? data.unlockedUsers.join(", ") : "none matched yet"
-      }.`
-    );
-    setSmsMessage("");
-    await loadAdminData();
-  };
+  const filteredPayments = useMemo(() => {
+    if (filter === "all") return payments;
+    return payments.filter((p) => p.status === filter);
+  }, [payments, filter]);
+
+  const pendingCount = useMemo(
+    () => payments.filter((p) => p.status === "pending").length,
+    [payments]
+  );
 
   if (!user || user.role !== "admin") {
     return (
@@ -168,11 +150,11 @@ export default function AdminVerifyPage() {
           <div className="flex items-center gap-3">
             <ShieldCheck className="h-6 w-6 text-amber-300" />
             <h1 className="font-serif text-xl font-bold text-amber-50">
-              Owner GPay Verification Login
+              Owner Verification Login
             </h1>
           </div>
           <p className="mt-2 text-xs text-slate-300">
-            Sign in with your owner admin account to verify ₹11 GPay payments using your received bank/GPay SMS messages.
+            Sign in with your owner admin account to manually review ₹11 GPay payment proofs and accept or reject unlock requests.
           </p>
 
           <form onSubmit={handleAdminLogin} className="mt-5 space-y-3.5">
@@ -192,9 +174,7 @@ export default function AdminVerifyPage() {
               placeholder="Admin Password"
               className="w-full rounded-xl border border-slate-700 bg-kailash-950 px-3.5 py-2.5 text-sm text-slate-100 outline-none focus:border-amber-400"
             />
-            {loginErr && (
-              <p className="text-xs text-rose-300">{loginErr}</p>
-            )}
+            {loginErr && <p className="text-xs text-rose-300">{loginErr}</p>}
             <button
               type="submit"
               className="w-full rounded-full bg-amber-400 py-2.5 text-sm font-semibold text-kailash-950 hover:bg-amber-300"
@@ -219,11 +199,14 @@ export default function AdminVerifyPage() {
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-200 ring-1 ring-amber-400/35">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Owner Verification Console
+            Owner Manual Verification
           </span>
           <h1 className="mt-2 font-serif text-3xl font-bold text-amber-50">
-            Verify ₹11 GPay Payments via Messages
+            Verify ₹11 GPay Payments (Accept or Reject)
           </h1>
+          <p className="mt-1 text-xs text-slate-300">
+            Check each ₹11 payment in your GPay app against the account Ref Code and 12-digit UTR, then click Accept &amp; Unlock or Reject.
+          </p>
         </div>
         <button
           type="button"
@@ -235,84 +218,65 @@ export default function AdminVerifyPage() {
         </button>
       </div>
 
-      {/* SMS Matcher Card */}
-      <div className="mt-6 rounded-3xl border border-amber-400/30 bg-kailash-900/80 p-6 shadow-xl">
-        <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-          <MessageSquareText className="h-4 w-4 text-amber-300" />
-          <span>Paste Received GPay / Bank Credit SMS to Auto-Verify & Unlock</span>
-        </div>
-        <p className="mt-1 text-xs text-slate-300">
-          Paste your HDFC / GPay notification message containing the 12-digit UPI UTR or the per-account <code className="text-amber-300">SK...</code> reference note. Matching accounts unlock Kathas 6–20 immediately.
-        </p>
-
-        <form onSubmit={handleVerifySms} className="mt-4 space-y-3">
-          <textarea
-            rows={3}
-            value={smsMessage}
-            onChange={(e) => setSmsMessage(e.target.value)}
-            placeholder="e.g. Credited Rs.11.00 to HDFC A/c via UPI/434219876543 (ShivKatha SKA1B2C3)"
-            className="w-full rounded-xl border border-slate-700 bg-kailash-950 px-3.5 py-2.5 text-xs text-slate-100 outline-none focus:border-amber-400"
-          />
-          {smsErr && <p className="text-xs text-rose-300">{smsErr}</p>}
-          {smsResult && <p className="text-xs text-emerald-300">{smsResult}</p>}
-          <button
-            type="submit"
-            className="rounded-full bg-gradient-to-r from-amber-400 to-orange-400 px-5 py-2.5 text-xs font-semibold text-kailash-950 hover:brightness-105"
-          >
-            Match Message & Unlock Account
-          </button>
-        </form>
-      </div>
-
-      {/* Automatic Phone SMS Forwarder Webhook Card */}
-      {webhookSecret && (
-        <div className="mt-6 rounded-3xl border border-emerald-400/30 bg-emerald-950/20 p-6 shadow-xl">
-          <h2 className="font-serif text-lg font-bold text-emerald-200">
-            Zero-Click Automation: Connect Android SMS / GPay Forwarder
-          </h2>
-          <p className="mt-1 text-xs text-slate-300">
-            Point any free Android SMS Forwarder / MacroDroid / Tasker rule for HDFC/GPay credit SMS to this webhook so ₹11 payments unlock users automatically in real time:
-          </p>
-          <div className="mt-3 grid gap-2 rounded-2xl border border-slate-800 bg-kailash-950 p-4 font-mono text-xs text-amber-200">
-            <div>
-              <span className="text-slate-400">POST URL:</span>{" "}
-              {originUrl}/api/webhook/gpay-sms
-            </div>
-            <div>
-              <span className="text-slate-400">Header:</span>{" "}
-              x-webhook-secret: {webhookSecret}
-            </div>
-            <div>
-              <span className="text-slate-400">JSON Body:</span>{" "}
-              {`{"message": "{SMS_TEXT}"}`}
-            </div>
-          </div>
+      {actionBanner && (
+        <div className="mt-5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-100">
+          {actionBanner}
         </div>
       )}
 
-      {/* Payments Table */}
-      <div className="mt-8 rounded-3xl border border-amber-500/20 bg-kailash-900/70 p-6">
-        <h2 className="font-serif text-xl font-bold text-amber-50">
-          Submitted Payment Proofs ({payments.length})
-        </h2>
+      {/* Filter Tabs */}
+      <div className="mt-6 flex flex-wrap gap-2">
+        {(
+          [
+            { key: "pending", label: `Pending (${pendingCount})` },
+            { key: "all", label: `All (${payments.length})` },
+            {
+              key: "approved",
+              label: `Accepted (${payments.filter((p) => p.status === "approved").length})`,
+            },
+            {
+              key: "rejected",
+              label: `Rejected (${payments.filter((p) => p.status === "rejected").length})`,
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setFilter(tab.key)}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              filter === tab.key
+                ? "bg-amber-400 text-kailash-950"
+                : "border border-slate-700 bg-kailash-900 text-slate-300 hover:border-amber-400/40"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-        {payments.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-400">No payment submissions yet.</p>
+      {/* Payments Table */}
+      <div className="mt-5 rounded-3xl border border-amber-500/20 bg-kailash-900/70 p-6">
+        {filteredPayments.length === 0 ? (
+          <div className="flex items-center gap-2 text-sm text-slate-400">
+            <Clock className="h-4 w-4 text-amber-300" />
+            <span>No {filter === "all" ? "" : filter} payment requests.</span>
+          </div>
         ) : (
-          <div className="mt-4 space-y-3">
-            {payments.map((p) => (
+          <div className="space-y-4">
+            {filteredPayments.map((p) => (
               <div
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-kailash-950/75 p-4"
+                className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-kailash-950/75 p-4 lg:flex-row lg:items-center"
               >
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-amber-100">
                       {p.userName}
                     </span>
                     <span className="text-xs text-slate-400">({p.userEmail})</span>
                     <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] text-amber-300">
-                      Ref: {p.qrRefCode}
+                      QR Ref: {p.qrRefCode}
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
@@ -323,39 +287,64 @@ export default function AdminVerifyPage() {
                           : "bg-amber-500/20 text-amber-200"
                       }`}
                     >
-                      {p.status}
+                      {p.status === "approved" ? "Accepted" : p.status}
                     </span>
                   </div>
-                  <div className="font-mono text-xs text-slate-300">
-                    UTR: {p.utr} • ₹{p.amountInr}
+
+                  <div className="font-mono text-xs text-slate-200">
+                    UTR: {p.utr} • Amount: ₹{p.amountInr} •{" "}
+                    <span className="text-slate-400">
+                      {new Date(p.createdAt).toLocaleString()}
+                    </span>
                   </div>
+
                   {p.userSmsText && (
-                    <div className="text-xs italic text-slate-400">
-                      User Msg: &ldquo;{p.userSmsText}&rdquo;
+                    <div className="text-xs italic text-slate-300">
+                      User Confirmation Msg: &ldquo;{p.userSmsText}&rdquo;
+                    </div>
+                  )}
+
+                  {p.note && p.status !== "pending" && (
+                    <div className="text-xs text-slate-400">
+                      Owner Note: {p.note}
                     </div>
                   )}
                 </div>
 
                 {p.status === "pending" && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busyId === p.id}
-                      onClick={() => handleAction(p.id, "approve")}
-                      className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Approve & Unlock</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === p.id}
-                      onClick={() => handleAction(p.id, "reject")}
-                      className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 px-3.5 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      <span>Reject</span>
-                    </button>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      value={notesById[p.id] || ""}
+                      onChange={(e) =>
+                        setNotesById((prev) => ({
+                          ...prev,
+                          [p.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Optional note (e.g. Verified in GPay)"
+                      className="rounded-xl border border-slate-700 bg-kailash-900 px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-amber-400"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyId === p.id}
+                        onClick={() => handleAction(p.id, "approve")}
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Accept &amp; Unlock</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === p.id}
+                        onClick={() => handleAction(p.id, "reject")}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 px-4 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20 disabled:opacity-60"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -364,14 +353,16 @@ export default function AdminVerifyPage() {
         )}
       </div>
 
-      {/* Accounts Table */}
+      {/* Registered User Accounts */}
       <div className="mt-8 rounded-3xl border border-amber-500/20 bg-kailash-900/70 p-6">
         <h2 className="font-serif text-xl font-bold text-amber-50">
           Registered User Accounts ({users.length})
         </h2>
 
         {users.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-400">No user accounts registered yet.</p>
+          <p className="mt-3 text-sm text-slate-400">
+            No user accounts registered yet.
+          </p>
         ) : (
           <div className="mt-4 space-y-2.5">
             {users.map((u) => (
@@ -399,7 +390,9 @@ export default function AdminVerifyPage() {
                       : "border border-amber-400/40 text-amber-200 hover:bg-amber-400 hover:text-kailash-950"
                   }`}
                 >
-                  {u.unlocked ? "Unlocked (Click to Lock)" : "Locked (Click to Unlock)"}
+                  {u.unlocked
+                    ? "Unlocked (Click to Lock)"
+                    : "Locked (Click to Accept)"}
                 </button>
               </div>
             ))}

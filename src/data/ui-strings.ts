@@ -149,7 +149,7 @@ export const UI_STRINGS: Record<LanguageCode, UIStrings> = {
     submitProofBtn: "Submit for Verification",
     pendingTitle: "Verification Pending",
     pendingDesc:
-      "Your ₹11 payment submission has been received. Once verified against the incoming GPay message, Kathas 6–20 will unlock immediately.",
+      "Your ₹11 payment submission has been received. Once the owner reviews and accepts your payment, Kathas 6–20 will unlock immediately.",
     footerBlessing: "Om Namah Shivaya • May peace dwell in every heart",
     footerNote:
       "Crafted with devotion across English, Hindi, Marathi, Gujarati, Bengali, and Tamil.",

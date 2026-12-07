@@ -37,7 +37,6 @@ export interface StoredPayment {
 
 export interface StoreData {
   sessionSecret: string;
-  webhookSecret: string;
   users: StoredUser[];
   payments: StoredPayment[];
 }
@@ -62,8 +61,6 @@ function createInitialStore(): StoreData {
   return {
     sessionSecret:
       process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex"),
-    webhookSecret:
-      process.env.WEBHOOK_SECRET || crypto.randomBytes(20).toString("hex"),
     users: [
       {
         id: crypto.randomUUID(),
@@ -139,11 +136,6 @@ async function readFileStore(): Promise<StoreData> {
       !Array.isArray(parsed.payments)
     ) {
       throw new Error("Invalid store shape");
-    }
-    if (!parsed.webhookSecret) {
-      parsed.webhookSecret =
-        process.env.WEBHOOK_SECRET || crypto.randomBytes(20).toString("hex");
-      await writeFileStore(parsed);
     }
     return parsed;
   } catch {

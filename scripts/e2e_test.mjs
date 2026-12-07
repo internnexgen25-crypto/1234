@@ -7,6 +7,14 @@ async function run() {
     if (r.status !== 200) throw new Error(`${p} returned ${r.status}`);
   }
 
+  // Auto-verification webhook must be removed
+  const webhookGone = await fetch(`${base}/api/webhook/gpay-sms`, {
+    method: "POST",
+  });
+  if (webhookGone.status !== 404) {
+    throw new Error(`Expected 404 for removed webhook, got ${webhookGone.status}`);
+  }
+
   // Free katha 1
   const k1 = await (await fetch(`${base}/api/katha/1?lang=hi`)).json();
   if (!k1.unlocked || !k1.chapter?.sections?.length) {
@@ -19,7 +27,7 @@ async function run() {
     throw new Error("Katha 6 must be locked and null");
   }
 
-  // Register user & verify unique per-account GPay QR + /pay?ref=
+  // Register user & verify unique per-account GPay QR
   const regRes = await fetch(`${base}/api/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -45,16 +53,19 @@ async function run() {
     throw new Error(`Unexpected UPI link: ${me.qr?.upiLink}`);
   }
 
-  const payPage = await fetch(`${base}/pay/?ref=${me.user.qrRefCode}`);
-  if (payPage.status !== 200) throw new Error("/pay/?ref=... page failed");
-  const payApi = await (
-    await fetch(`${base}/api/pay?ref=${me.user.qrRefCode}`)
+  // Submit 1st payment proof -> Owner REJECTS -> stays locked
+  const sub1 = await (
+    await fetch(`${base}/api/payments/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: userCookie },
+      body: JSON.stringify({
+        utr: "111122223333",
+        smsText: `Test UTR 111122223333 ShivKatha ${me.user.qrRefCode}`,
+      }),
+    })
   ).json();
-  if (payApi.unlocked !== false || payApi.amountInr !== 11) {
-    throw new Error("Unexpected /api/pay state");
-  }
+  if (!sub1.payment?.id) throw new Error("Failed to submit 1st payment");
 
-  // Admin login & automated webhook unlock
   const admLogin = await fetch(`${base}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -66,36 +77,64 @@ async function run() {
   if (!admLogin.ok) throw new Error("Admin login failed");
   const admCookie = admLogin.headers.get("set-cookie").split(";")[0];
 
-  const hookInfo = await (
-    await fetch(`${base}/api/admin/webhook-info`, { headers: { Cookie: admCookie } })
-  ).json();
-  if (!hookInfo.webhookSecret) throw new Error("Missing webhookSecret");
-
-  const goodHook = await (
-    await fetch(`${base}/api/webhook/gpay-sms`, {
+  const rejRes = await (
+    await fetch(`${base}/api/admin/payments`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-webhook-secret": hookInfo.webhookSecret,
-      },
+      headers: { "Content-Type": "application/json", Cookie: admCookie },
       body: JSON.stringify({
-        message: `HDFC Bank: Rs.11.00 credited via UPI/998877665544 Ref ShivKatha ${me.user.qrRefCode}`,
+        action: "reject",
+        paymentId: sub1.payment.id,
+        note: "UTR not found in GPay",
       }),
     })
   ).json();
-  if (!goodHook.ok || !goodHook.unlockedUsers?.includes("devotee@test.local")) {
-    throw new Error(`Webhook auto-unlock failed: ${JSON.stringify(goodHook)}`);
+  if (!rejRes.ok || rejRes.payment?.status !== "rejected") {
+    throw new Error("Admin reject failed");
+  }
+
+  const k6AfterReject = await (
+    await fetch(`${base}/api/katha/6?lang=en`, { headers: { Cookie: userCookie } })
+  ).json();
+  if (k6AfterReject.unlocked !== false || k6AfterReject.chapter !== null) {
+    throw new Error("Katha 6 must stay locked after rejection");
+  }
+
+  // Submit 2nd payment proof -> Owner ACCEPTS -> Katha 6 unlocks!
+  const sub2 = await (
+    await fetch(`${base}/api/payments/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: userCookie },
+      body: JSON.stringify({
+        utr: "434219876543",
+        smsText: `Paid Rs.11 via GPay Ref 434219876543 ShivKatha ${me.user.qrRefCode}`,
+      }),
+    })
+  ).json();
+
+  const accRes = await (
+    await fetch(`${base}/api/admin/payments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: admCookie },
+      body: JSON.stringify({
+        action: "approve",
+        paymentId: sub2.payment.id,
+        note: "Verified ₹11 in GPay",
+      }),
+    })
+  ).json();
+  if (!accRes.ok || accRes.payment?.status !== "approved") {
+    throw new Error("Admin approve failed");
   }
 
   const k6Unlocked = await (
     await fetch(`${base}/api/katha/6?lang=en`, { headers: { Cookie: userCookie } })
   ).json();
   if (!k6Unlocked.unlocked || !k6Unlocked.chapter?.sections?.length) {
-    throw new Error("Katha 6 should now be unlocked automatically");
+    throw new Error("Katha 6 should be unlocked after owner accept");
   }
 
   console.log(
-    `ALL VERCEL E2E TESTS PASSED! Ref=${me.user.qrRefCode}`
+    `ALL MANUAL ACCEPT/REJECT E2E TESTS PASSED! Ref=${me.user.qrRefCode}`
   );
 }
 

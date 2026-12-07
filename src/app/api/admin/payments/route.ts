@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentStoredUser } from "@/lib/server/auth";
 import { mutateStore, readStore } from "@/lib/server/store";
-import { verifyAndUnlockFromSms } from "@/lib/server/verify-sms";
 
 export const dynamic = "force-dynamic";
 
@@ -59,13 +58,29 @@ export async function POST(req: NextRequest) {
         payment.status = action === "approve" ? "approved" : "rejected";
         payment.reviewedAt = new Date().toISOString();
         payment.reviewedBy = admin.email;
-        if (note) payment.note = note;
+        if (note) {
+          payment.note = note;
+        } else {
+          payment.note =
+            action === "approve"
+              ? "Accepted by owner"
+              : "Rejected by owner";
+        }
 
-        if (action === "approve") {
-          const usr = store.users.find((u) => u.id === payment.userId);
-          if (usr) {
+        const usr = store.users.find((u) => u.id === payment.userId);
+        if (usr) {
+          if (action === "approve") {
             usr.unlocked = true;
             usr.unlockedAt = new Date().toISOString();
+          } else {
+            // Only keep unlocked if user has another approved payment
+            const hasOtherApproved = store.payments.some(
+              (p) => p.userId === usr.id && p.id !== payment.id && p.status === "approved"
+            );
+            if (!hasOtherApproved) {
+              usr.unlocked = false;
+              usr.unlockedAt = undefined;
+            }
           }
         }
         return payment;
@@ -85,35 +100,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (action === "verify_sms") {
-      const smsMessage =
-        typeof body?.smsMessage === "string" ? body.smsMessage.trim() : "";
-      if (!smsMessage) {
-        return NextResponse.json(
-          { error: "Paste the received GPay or bank credit SMS message first." },
-          { status: 400 }
-        );
-      }
-      const result = await verifyAndUnlockFromSms(smsMessage, admin.email);
-      return NextResponse.json({ ok: true, ...result });
-    }
-
     return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
   } catch (err) {
     if (err instanceof Error && err.message === "NOT_FOUND") {
       return NextResponse.json({ error: "Record not found." }, { status: 404 });
-    }
-    if (err instanceof Error && err.message === "NO_SIGNALS") {
-      return NextResponse.json(
-        { error: "No 12-digit UTR number or SK reference code found in this message." },
-        { status: 400 }
-      );
-    }
-    if (err instanceof Error && err.message === "AMOUNT_MISMATCH") {
-      return NextResponse.json(
-        { error: "The rupee amount in this message does not match ₹11." },
-        { status: 400 }
-      );
     }
     return NextResponse.json(
       { error: "Unable to process admin verification." },
