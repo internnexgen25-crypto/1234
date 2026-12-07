@@ -60,7 +60,9 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
     setAuthBusy(true);
     try {
       const endpoint =
-        authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+        authMode === "register"
+          ? "/api/auth-register.php"
+          : "/api/auth-login.php";
       const payload =
         authMode === "register"
           ? { name, email, phone, password }
@@ -93,7 +95,7 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
     setPayMsg("");
     setPayBusy(true);
     try {
-      const res = await fetch("/api/payments/submit", {
+      const res = await fetch("/api/payments-submit.php", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ utr, smsText }),
@@ -424,7 +426,7 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
               </span>
             </button>
             <Link
-              href={`/pay/${user.qrRefCode}`}
+              href={`/pay/?ref=${user.qrRefCode}`}
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
             >
               <ExternalLink className="h-3.5 w-3.5" />

@@ -40,7 +40,7 @@ export default function HomePage() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetch(`/api/chapters?lang=${lang}`, { cache: "no-store" })
+    fetch(`/api/chapters.php?lang=${lang}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (active && Array.isArray(data.chapters)) {

@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import QRCode from "qrcode";
 import { UI_STRINGS, UIStrings } from "@/data/ui-strings";
 import { templeAmbience } from "@/lib/temple-ambience";
 import { LanguageCode, PublicUser } from "@/types/katha";
@@ -30,13 +31,11 @@ interface AppContextValue {
   markChapterCompleted: (id: number) => void;
   lastChapterId: number;
   setLastChapterId: (id: number) => void;
-  // Auth & Unlock status
   user: PublicUser | null;
   qr: PerAccountQrInfo | null;
   authLoading: boolean;
   refreshAuth: () => Promise<void>;
   logout: () => Promise<void>;
-  // Global Tanpura ambience
   tanpuraEnabled: boolean;
   toggleTanpura: () => void;
   setTanpuraDucked: (ducked: boolean) => void;
@@ -56,11 +55,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAuth = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const res = await fetch("/api/auth-me.php", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setUser(data.user ?? null);
-        setQr(data.qr ?? null);
+        if (data.qr?.upiLink) {
+          const qrDataUrl = await QRCode.toDataURL(data.qr.upiLink, {
+            width: 320,
+            margin: 2,
+            errorCorrectionLevel: "M",
+            color: { dark: "#111827", light: "#FFFFFF" },
+          });
+          setQr({
+            upiLink: data.qr.upiLink,
+            qrDataUrl,
+            amountInr: data.qr.amountInr ?? 11,
+            qrRefCode: data.qr.qrRefCode,
+          });
+        } else {
+          setQr(null);
+        }
       }
     } catch {
       // ignore
@@ -71,7 +85,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await fetch("/api/auth-logout.php", { method: "POST" });
     } catch {
       // ignore
     }
