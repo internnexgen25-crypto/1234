@@ -44,6 +44,7 @@ export default function AdminVerifyPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginErr, setLoginErr] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
 
   const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -76,21 +77,28 @@ export default function AdminVerifyPage() {
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginErr("");
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setLoginErr(extractErrorMessage(data.error, "Sign in failed."));
-      return;
+    setLoginBusy(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoginErr(extractErrorMessage(data.error, `Sign in failed (${res.status}).`));
+        return;
+      }
+      if (data.user?.role !== "admin") {
+        setLoginErr("This account does not have owner/admin privileges.");
+        return;
+      }
+      await refreshAuth();
+    } catch {
+      setLoginErr("Network error while signing in. Please try again.");
+    } finally {
+      setLoginBusy(false);
     }
-    if (data.user?.role !== "admin") {
-      setLoginErr("This account does not have owner/admin privileges.");
-      return;
-    }
-    await refreshAuth();
   };
 
   const handleAction = async (
@@ -177,9 +185,10 @@ export default function AdminVerifyPage() {
             {loginErr && <p className="text-xs text-rose-300">{loginErr}</p>}
             <button
               type="submit"
-              className="w-full rounded-full bg-amber-400 py-2.5 text-sm font-semibold text-kailash-950 hover:bg-amber-300"
+              disabled={loginBusy}
+              className="w-full rounded-full bg-amber-400 py-2.5 text-sm font-semibold text-kailash-950 hover:bg-amber-300 disabled:opacity-60"
             >
-              Sign In as Owner
+              {loginBusy ? "Signing in..." : "Sign In as Owner"}
             </button>
           </form>
 

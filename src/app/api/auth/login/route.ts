@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     }
 
     const store = await readStore();
-    const user = store.users.find((u) => u.email === email);
+    const user = store.users.find((u) => u.email.toLowerCase() === email);
     if (!user || !verifyPassword(password, user.passwordSalt, user.passwordHash)) {
       return NextResponse.json(
         { error: "Invalid email or password." },
@@ -40,10 +40,15 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({ user: publicUser });
     res.cookies.set(cookieSpec.name, cookieSpec.value, cookieSpec.options);
     return res;
-  } catch {
-    return NextResponse.json(
-      { error: "Unable to sign in right now." },
-      { status: 500 }
-    );
+  } catch (err) {
+    console.error("[api/auth/login] error:", err);
+    const msg =
+      err instanceof Error &&
+      /connect|ENOTFOUND|ECONNREFUSED|timeout|password authentication|database/i.test(
+        err.message
+      )
+        ? "Database connection failed. Check DATABASE_URL in your Vercel environment variables."
+        : "Unable to sign in right now.";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

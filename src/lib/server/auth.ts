@@ -17,10 +17,15 @@ export function verifyPassword(
   salt: string,
   expectedHash: string
 ): boolean {
-  const computed = crypto.scryptSync(password, salt, 64);
-  const expectedBuf = Buffer.from(expectedHash, "hex");
-  if (computed.length !== expectedBuf.length) return false;
-  return crypto.timingSafeEqual(computed, expectedBuf);
+  if (!password || !salt || !expectedHash) return false;
+  try {
+    const computed = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHash, "hex");
+    if (computed.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(computed, expectedBuf);
+  } catch {
+    return false;
+  }
 }
 
 export function getEffectiveSessionSecret(storeSecret: string): string {
