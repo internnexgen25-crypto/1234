@@ -10,6 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { extractErrorMessage } from "@/lib/error-utils";
 
 interface AdminPaymentRow {
   id: string;
@@ -60,8 +61,8 @@ export default function AdminVerifyPage() {
     setLoading(true);
     try {
       const [payRes, hookRes] = await Promise.all([
-        fetch("/api/admin-payments.php", { cache: "no-store" }),
-        fetch("/api/admin-webhook-info.php", { cache: "no-store" }),
+        fetch("/api/admin/payments", { cache: "no-store" }),
+        fetch("/api/admin/webhook-info", { cache: "no-store" }),
       ]);
       if (payRes.ok) {
         const data = await payRes.json();
@@ -89,14 +90,14 @@ export default function AdminVerifyPage() {
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginErr("");
-    const res = await fetch("/api/auth-login.php", {
+    const res = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setLoginErr(data.error || "Sign in failed.");
+      setLoginErr(extractErrorMessage(data.error, "Sign in failed."));
       return;
     }
     if (data.user?.role !== "admin") {
@@ -112,7 +113,7 @@ export default function AdminVerifyPage() {
   ) => {
     setBusyId(paymentId);
     try {
-      await fetch("/api/admin-payments.php", {
+      await fetch("/api/admin/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, paymentId }),
@@ -126,7 +127,7 @@ export default function AdminVerifyPage() {
   const handleToggleUser = async (userId: string, unlock: boolean) => {
     setBusyId(userId);
     try {
-      await fetch("/api/admin-payments.php", {
+      await fetch("/api/admin/payments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "unlock_user", userId, unlock }),
@@ -141,14 +142,14 @@ export default function AdminVerifyPage() {
     e.preventDefault();
     setSmsErr("");
     setSmsResult("");
-    const res = await fetch("/api/admin-payments.php", {
+    const res = await fetch("/api/admin/payments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "verify_sms", smsMessage }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setSmsErr(data.error || "Could not match SMS.");
+      setSmsErr(extractErrorMessage(data.error, "Could not match SMS."));
       return;
     }
     setSmsResult(
@@ -275,7 +276,7 @@ export default function AdminVerifyPage() {
           <div className="mt-3 grid gap-2 rounded-2xl border border-slate-800 bg-kailash-950 p-4 font-mono text-xs text-amber-200">
             <div>
               <span className="text-slate-400">POST URL:</span>{" "}
-              {originUrl}/api/webhook-gpay-sms.php
+              {originUrl}/api/webhook/gpay-sms
             </div>
             <div>
               <span className="text-slate-400">Header:</span>{" "}

@@ -16,6 +16,7 @@ import {
   User,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { extractErrorMessage } from "@/lib/error-utils";
 
 interface UnlockKathaPanelProps {
   onUnlocked?: () => void;
@@ -61,8 +62,8 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
     try {
       const endpoint =
         authMode === "register"
-          ? "/api/auth-register.php"
-          : "/api/auth-login.php";
+          ? "/api/auth/register"
+          : "/api/auth/login";
       const payload =
         authMode === "register"
           ? { name, email, phone, password }
@@ -73,9 +74,9 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setAuthError(data.error || "Authentication failed.");
+        setAuthError(extractErrorMessage(data.error, "Authentication failed."));
         return;
       }
       await refreshAuth();
@@ -95,14 +96,16 @@ export function UnlockKathaPanel({ onUnlocked }: UnlockKathaPanelProps) {
     setPayMsg("");
     setPayBusy(true);
     try {
-      const res = await fetch("/api/payments-submit.php", {
+      const res = await fetch("/api/payments/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ utr, smsText }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setPayErr(data.error || "Could not submit payment proof.");
+        setPayErr(
+          extractErrorMessage(data.error, "Could not submit payment proof.")
+        );
         return;
       }
       setPayMsg(t.pendingDesc);

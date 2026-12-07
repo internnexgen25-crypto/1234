@@ -54,7 +54,7 @@ export function KathaReaderClient({ chapterId }: { chapterId: number }) {
   const fetchChapter = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/katha.php?id=${chapterId}&lang=${lang}`, {
+      const res = await fetch(`/api/katha/${chapterId}?lang=${lang}`, {
         cache: "no-store",
       });
       if (res.ok) {

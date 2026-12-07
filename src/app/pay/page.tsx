@@ -41,7 +41,7 @@ function PayContent() {
     const load = async () => {
       try {
         const res = await fetch(
-          `/api/pay.php?ref=${encodeURIComponent(refCode)}`,
+          `/api/pay?ref=${encodeURIComponent(refCode)}`,
           { cache: "no-store" }
         );
         if (!res.ok) {

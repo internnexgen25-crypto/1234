@@ -55,17 +55,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshAuth = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth-me.php", { cache: "no-store" });
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setUser(data.user ?? null);
         if (data.qr?.upiLink) {
-          const qrDataUrl = await QRCode.toDataURL(data.qr.upiLink, {
-            width: 320,
-            margin: 2,
-            errorCorrectionLevel: "M",
-            color: { dark: "#111827", light: "#FFFFFF" },
-          });
+          const qrDataUrl =
+            data.qr.qrDataUrl ||
+            (await QRCode.toDataURL(data.qr.upiLink, {
+              width: 320,
+              margin: 2,
+              errorCorrectionLevel: "M",
+              color: { dark: "#111827", light: "#FFFFFF" },
+            }));
           setQr({
             upiLink: data.qr.upiLink,
             qrDataUrl,
@@ -85,7 +87,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await fetch("/api/auth-logout.php", { method: "POST" });
+      await fetch("/api/auth/logout", { method: "POST" });
     } catch {
       // ignore
     }
